@@ -15,5 +15,5 @@ COPY . .
 WORKDIR /app/backend
 EXPOSE 10000
 
-# Apply migrations, then serve. Render injects $PORT.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+# Checks DATABASE_URL, applies migrations, then serves. Render injects $PORT.
+CMD ["sh", "/app/start.sh"]
