@@ -1,0 +1,73 @@
+name: Generate questions & keep Supabase alive
+
+# Every run logs in to the deployed backend and generates a small batch of new
+# questions through the normal POST /generate endpoint (Groq -> stored in
+# Supabase). That is real database activity, so the free project never hits
+# its ~7-day inactivity pause - and the question bank grows as a side effect.
+#
+# Repo secrets needed (Settings -> Secrets and variables -> Actions):
+#   API_URL                 deployed backend incl. prefix, e.g. https://your-app.onrender.com/api/v1
+#   GEN_EMAIL, GEN_PASSWORD a Teacher or Admin account (Students are quota-limited)
+#   SUPABASE_DATABASE_URL   (optional) session-pooler URL; used as a fallback SELECT 1
+on:
+  schedule:
+    - cron: "0 3 * * *"      # daily, 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      per_subject:
+        description: "New questions per subject"
+        default: "5"
+      grade:
+        description: "Grade (7, 8 or 9). Leave blank to rotate."
+        default: ""
+
+concurrency:
+  group: keep-alive-generate
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install httpx asyncpg
+
+      - name: Wake the backend (free hosts sleep)
+        env:
+          API_URL: ${{ secrets.API_URL }}
+        run: |
+          BASE="${API_URL%/api/v1}"
+          curl -fsS --retry 8 --retry-delay 15 --retry-all-errors --max-time 60 "$BASE/health"
+
+      - name: Generate new questions (writes to the database)
+        working-directory: backend
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          GEN_EMAIL: ${{ secrets.GEN_EMAIL }}
+          GEN_PASSWORD: ${{ secrets.GEN_PASSWORD }}
+          PER_SUBJECT: ${{ inputs.per_subject || '5' }}
+          GRADE_INPUT: ${{ inputs.grade }}
+        run: |
+          # Rotate grades 7/8/9 by run number unless one was chosen by hand.
+          GRADE="${GRADE_INPUT:-$(( GITHUB_RUN_NUMBER % 3 + 7 ))}"
+          # A new seed each run -> a different chapter/type plan -> fresh questions.
+          python scripts/bulk_generate.py \
+            --email "$GEN_EMAIL" \
+            --password "$GEN_PASSWORD" \
+            --grade "$GRADE" \
+            --per-subject "$PER_SUBJECT" \
+            --seed "$GITHUB_RUN_NUMBER"
+
+      # Safety net: if Groq or the backend is down, still touch Postgres directly.
+      - name: Fallback - SELECT 1 on Supabase
+        if: ${{ always() }}
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then python scripts/keep_db_alive.py; else echo "SUPABASE_DATABASE_URL not set, skipping"; fi

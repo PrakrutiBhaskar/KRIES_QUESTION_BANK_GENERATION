@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: kries-question-bank-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL          # Supabase SESSION POOLER string, as postgresql+asyncpg://...
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS          # your Vercel URL, e.g. https://kries.vercel.app (comma-separated for several)
+        sync: false
+      - key: FRONTEND_URL          # same Vercel URL (used in password-reset links)
+        sync: false
+      - key: PUBLIC_BASE_URL       # this service's URL, e.g. https://kries-question-bank-api.onrender.com
+        sync: false
+      - key: TRUST_PROXY_HEADERS   # Render is a reverse proxy, so per-IP rate limits see real client IPs
+        value: "true"
