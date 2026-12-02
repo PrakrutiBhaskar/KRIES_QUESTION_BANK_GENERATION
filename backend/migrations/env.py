@@ -26,7 +26,9 @@ if config.config_file_name is not None:
 
 # DATABASE_URL from the environment wins over alembic.ini, so migrations and
 # the app can never point at different databases.
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# "%" must be doubled: alembic's config parser treats a single "%" as
+# interpolation, which breaks URL-encoded passwords such as "%21".
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
